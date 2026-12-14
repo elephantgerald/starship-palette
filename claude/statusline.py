@@ -132,6 +132,17 @@ RED = _fg((235, 90, 90))
 AMBER = _fg((235, 180, 80))
 
 
+def _clean(value):
+    """Drop control characters (C0, DEL, C1) before a value reaches the terminal.
+
+    The directory, branch, model name and effort level come from the payload,
+    the filesystem, git and a project's own .claude/settings.json. A cloned
+    repo controls some of those, and an escape sequence in one could rewrite
+    the terminal title, plant clipboard data (OSC 52) or spoof the display.
+    """
+    return "".join(c for c in str(value) if c >= " " and not "\x7f" <= c <= "\x9f")
+
+
 def read_input():
     try:
         return json.load(sys.stdin)
@@ -177,7 +188,7 @@ def line_dir_time(data):
     off = time.strftime("%z")  # like +0000 / -0700
     off = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else "UTC"
 
-    return f"{PRIMARY}{BOLD}{pretty}{RESET}  {MUTED}◷ {clock}  {off}{RESET}"
+    return f"{PRIMARY}{BOLD}{_clean(pretty)}{RESET}  {MUTED}◷ {clock}  {off}{RESET}"
 
 
 def line_git(data):
@@ -186,7 +197,7 @@ def line_git(data):
     if not branch:
         return f"{FAINT}⌥ not a git repo{RESET}"
 
-    parts = [f"{PRIMARY}⌥ {branch}{RESET}"]
+    parts = [f"{PRIMARY}⌥ {_clean(branch)}{RESET}"]
     counts = git(cwd, "rev-list", "--left-right", "--count", "@{upstream}...HEAD")
     if counts and "\t" in counts:
         behind, ahead = (int(x) for x in counts.split("\t")[:2])
@@ -363,8 +374,8 @@ def context_bar(data):
 
 def line_model(data):
     m = data.get("model", {})
-    model = m.get("display_name") or m.get("id") or "?"
-    effort = read_effort(data)
+    model = _clean(m.get("display_name") or m.get("id") or "?")
+    effort = _clean(read_effort(data))
     return (
         f"{PRIMARY}{BOLD}◆ {model}{RESET}  "
         f"{MUTED}effort{RESET} {PRIMARY}{effort}{RESET}  {context_bar(data)}"
