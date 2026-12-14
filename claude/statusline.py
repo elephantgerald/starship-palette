@@ -47,20 +47,33 @@ CONTEXT_LIMIT_1M = 1_000_000
 AUTOCOMPACT_FRACTION = 0.90   # estimate only; replaced by an observed value
 
 
+def _family(text):
+    """The model family named in text ("opus", "sonnet", ...), or None."""
+    for name, _ in MODEL_WINDOWS:
+        if name in text:
+            return name
+    return None
+
+
 def _model_identity(data):
     """Everything we know about which model is live, lowercased."""
     m = data.get("model") or {}
-    ident = " ".join(str(m.get(k, "")) for k in ("id", "display_name"))
-    if "1m" not in ident.lower():
+    ident = " ".join(str(m.get(k, "")) for k in ("id", "display_name")).lower()
+    if "1m" not in ident:
         # The payload's model id often omits the variant marker, so consult the
         # configured value for that one bit. Only for the marker — the payload
-        # stays authoritative for WHICH model, since it tracks /model live.
+        # stays authoritative for WHICH model, since it tracks /model live. So
+        # borrow it only when the configured model is the same family: after
+        # /model from opus[1m] to sonnet, the setting no longer describes it.
         try:
             with open(os.path.expanduser("~/.claude/settings.json")) as fh:
-                ident += " " + str(json.load(fh).get("model", ""))
+                configured = str(json.load(fh).get("model", "")).lower()
         except Exception:
-            pass
-    return ident.lower()
+            configured = ""
+        live = _family(ident)
+        if "1m" in configured and (live is None or live == _family(configured)):
+            ident += " " + configured
+    return ident
 
 
 def context_limit(data, used=0):
@@ -73,7 +86,7 @@ def context_limit(data, used=0):
     simply does not say. CLAUDE_CTX_LIMIT overrides everything.
     """
     env = os.environ.get("CLAUDE_CTX_LIMIT")
-    if env and env.isdigit():
+    if env and env.isdigit() and int(env) > 0:
         return int(env)
 
     # Claude Code (2.1.x) reports the live window itself; that beats any guess.
@@ -82,11 +95,7 @@ def context_limit(data, used=0):
         return max(size, used)
 
     ident = _model_identity(data)
-    limit = CONTEXT_LIMIT_DEFAULT
-    for name, window in MODEL_WINDOWS:
-        if name in ident:
-            limit = window
-            break
+    limit = dict(MODEL_WINDOWS).get(_family(ident), CONTEXT_LIMIT_DEFAULT)
     if "1m" in ident:
         limit = CONTEXT_LIMIT_1M
 
@@ -355,7 +364,7 @@ def context_bar(data):
     # compacting, or it's far below this window, it isn't the threshold.
     if observed and (observed < used or observed < limit * 0.5 or observed > limit):
         observed = None
-    threshold = observed or int(limit * AUTOCOMPACT_FRACTION)
+    threshold = max(1, observed or int(limit * AUTOCOMPACT_FRACTION))
     mark = "" if observed else "~"
 
     frac = max(0.0, min(1.0, used / threshold))
