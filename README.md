@@ -65,6 +65,16 @@ glitches stay as generated; only colors that would be hard to read get lifted.
 Without the guard, about 80% of hue/intensity combinations gave the time
 segment less than 4.5:1, and blue hues pushed FG_1 down to about 2.5:1.
 
+## Claude Code status line
+
+The palette can also color the Claude Code status line:
+
+```bash
+~/starship-palette/install-claude-statusline.sh
+```
+
+See [docs/claude-statusline.md](docs/claude-statusline.md) for what it shows and how it works.
+
 ## License
 
 [MIT](LICENSE). This is provided as-is, with no warranty of any kind. You use it
